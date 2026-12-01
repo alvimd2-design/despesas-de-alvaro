@@ -71,19 +71,49 @@
     .row > * { flex: 1; min-width: 140px; }
 
     .lista-header {
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
       margin-top: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--border);
       font-size: 0.85rem; color: var(--muted);
     }
 
     ul { list-style: none; margin-top: 10px; display: grid; gap: 8px; }
     li {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
       background: var(--card-2); padding: 11px 14px; border-radius: 8px; font-size: 0.95rem;
+      border-left: 4px solid transparent;
     }
+    li.item-pago {
+      border-left-color: var(--green);
+      opacity: 0.85;
+    }
+    li.item-pendente {
+      border-left-color: var(--amber);
+    }
+    .item-esq { display: flex; align-items: center; gap: 10px; }
     .item-info { display: flex; flex-direction: column; }
     .item-info small { color: var(--muted); font-size: 0.78rem; }
-    .item-acoes { display: flex; align-items: center; gap: 8px; }
+    .item-pago .titulo-item { text-decoration: line-through; color: var(--muted); }
+
+    .badge-status {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .badge-pago {
+      background: rgba(34, 197, 94, 0.16);
+      color: var(--green);
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+    .badge-pendente {
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--amber);
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    .item-acoes { display: flex; align-items: center; gap: 8px; margin-left: auto; }
     .btn-icon {
       padding: 5px 9px; font-size: 0.82rem; background: transparent;
       border: 1px solid var(--border); color: var(--muted);
@@ -165,18 +195,22 @@
     <!-- ABA DESPESAS -->
     <section id="aba-despesas" class="card tab-panel active">
       <h2>Despesas de Alvaro</h2>
-      <small style="color: var(--muted);">Adicione quantas despesas separadas quiser neste mês.</small>
+      <small style="color: var(--muted);">Clique no botão de status de cada conta para marcar como <strong>Paga</strong> ou <strong>A pagar</strong>.</small>
 
       <form id="formDespesa">
         <div class="row">
           <input type="text" id="descDespesa" placeholder="Nome da despesa (ex: Aluguel, Luz, Mercado...)" required />
           <input type="number" id="valDespesa" placeholder="Valor (R$)" step="0.01" min="0.01" required />
+          <select id="statusDespesaInicial" style="max-width: 160px;">
+            <option value="false">A pagar</option>
+            <option value="true">Já paga</option>
+          </select>
           <button type="submit" class="btn-red">+ Adicionar Despesa</button>
         </div>
       </form>
 
       <div class="lista-header">
-        <span>Itens lançados separadamente</span>
+        <span id="resumoPagasDespesas">Pagas: R$ 0,00 • Falta pagar: R$ 0,00</span>
         <span id="qtdDespesas">0 itens</span>
       </div>
       <ul id="listaDespesas"></ul>
@@ -243,7 +277,32 @@
   <script>
     const SUPABASE_URL = "https://jmmcvotpdpkjjjgicxdv.supabase.co";
     const SUPABASE_KEY = "sb_publishable_1XmoOyzT0tXOARh7Qzoc_w_49zXOj_0";
-    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let supabaseClient = null;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === "function") {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      }
+    } catch (err) {
+      console.error("Falha ao inicializar Supabase:", err);
+    }
+
+    function garantirClienteSupabase() {
+      if (supabaseClient) return true;
+      if (window.supabase && typeof window.supabase.createClient === "function") {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        return true;
+      }
+      alert("A biblioteca do Supabase não carregou. Recarregue a página com Ctrl + F5.");
+      return false;
+    }
+
+    function gerarId() {
+      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+      }
+      return "id_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
+    }
 
     const STORAGE_KEY = "despesas_de_alvaro_v3";
     let usuarioAtual = null;
@@ -276,13 +335,13 @@
 
     async function salvarTudo(sincronizarNuvem = true) {
       salvarDBLocal();
-      if (sincronizarNuvem && usuarioAtual) {
+      if (sincronizarNuvem && usuarioAtual && supabaseClient) {
         await enviarParaNuvem();
       }
     }
 
     async function enviarParaNuvem() {
-      if (!usuarioAtual) return;
+      if (!usuarioAtual || !garantirClienteSupabase()) return;
       definirStatus("Sincronizando com a nuvem...");
       const { error } = await supabaseClient
         .from("dados_alvaro")
@@ -300,7 +359,7 @@
     }
 
     async function baixarDaNuvem() {
-      if (!usuarioAtual) return;
+      if (!usuarioAtual || !garantirClienteSupabase()) return;
       definirStatus("Buscando dados na nuvem...");
       const { data, error } = await supabaseClient
         .from("dados_alvaro")
@@ -335,6 +394,7 @@
     }
 
     async function cadastrarConta() {
+      if (!garantirClienteSupabase()) return;
       const email = document.getElementById("emailAuth").value.trim();
       const password = document.getElementById("senhaAuth").value;
       if (!email || password.length < 6) {
@@ -346,7 +406,7 @@
         alert("Erro ao criar conta: " + error.message);
         return;
       }
-      if (data.user) {
+      if (data && data.user) {
         usuarioAtual = data.user;
         atualizarInterfaceConta();
         await enviarParaNuvem();
@@ -355,6 +415,7 @@
     }
 
     async function entrarConta() {
+      if (!garantirClienteSupabase()) return;
       const email = document.getElementById("emailAuth").value.trim();
       const password = document.getElementById("senhaAuth").value;
       if (!email || !password) {
@@ -366,13 +427,17 @@
         alert("Erro ao entrar: " + error.message);
         return;
       }
-      usuarioAtual = data.user;
-      atualizarInterfaceConta();
-      await baixarDaNuvem();
+      if (data && data.user) {
+        usuarioAtual = data.user;
+        atualizarInterfaceConta();
+        await baixarDaNuvem();
+      }
     }
 
     async function sairConta() {
-      await supabaseClient.auth.signOut();
+      if (supabaseClient) {
+        await supabaseClient.auth.signOut();
+      }
       usuarioAtual = null;
       atualizarInterfaceConta();
       definirStatus("Desconectado da nuvem (dados mantidos no aparelho).");
@@ -435,6 +500,10 @@
 
       const totalRec = dadosMes.receitas.reduce((acc, item) => acc + item.valor, 0);
       const totalDesp = dadosMes.despesas.reduce((acc, item) => acc + item.valor, 0);
+      const totalPagas = dadosMes.despesas
+        .filter(item => Boolean(item.paga))
+        .reduce((acc, item) => acc + item.valor, 0);
+      const faltaPagar = totalDesp - totalPagas;
       const sobra = totalRec - totalDesp;
 
       document.getElementById("totalReceitas").textContent = formatarMoeda(totalRec);
@@ -444,6 +513,8 @@
       elSobra.textContent = formatarMoeda(sobra);
       elSobra.className = "valor " + (sobra > 0 ? "green" : sobra < 0 ? "red" : "blue");
 
+      document.getElementById("resumoPagasDespesas").textContent =
+        `Pagas: ${formatarMoeda(totalPagas)} • Falta pagar: ${formatarMoeda(faltaPagar)}`;
       document.getElementById("qtdDespesas").textContent = `${dadosMes.despesas.length} ${dadosMes.despesas.length === 1 ? "item" : "itens"}`;
       document.getElementById("qtdReceitas").textContent = `${dadosMes.receitas.length} ${dadosMes.receitas.length === 1 ? "item" : "itens"}`;
 
@@ -459,18 +530,40 @@
         ul.innerHTML = `<li class="vazio">Nenhum item adicionado ainda neste mês.</li>`;
         return;
       }
-      ul.innerHTML = itens.map((item, idx) => `
-        <li>
-          <div class="item-info">
-            <strong>${idx + 1}. ${escaparHTML(item.desc)}</strong>
-          </div>
-          <div class="item-acoes">
-            <span class="${corClasse}" style="font-weight:700;">${sinal} ${formatarMoeda(item.valor)}</span>
-            <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar">Editar</button>
-            <button type="button" class="btn-icon del" onclick="removerLancamento('${tipo}', '${mes}', '${item.id}')" title="Excluir">✕</button>
-          </div>
-        </li>
-      `).join("");
+      ul.innerHTML = itens.map((item, idx) => {
+        const ehDespesa = tipo === "despesa";
+        const paga = Boolean(item.paga);
+        const classeLi = ehDespesa ? (paga ? "item-pago" : "item-pendente") : "";
+        const botaoStatus = ehDespesa
+          ? `<button type="button" class="badge-status ${paga ? "badge-pago" : "badge-pendente"}" onclick="alternarPaga('${mes}', '${item.id}')" title="Clique para mudar entre Paga e A pagar">
+              ${paga ? "✓ Paga" : "⏳ A pagar"}
+             </button>`
+          : "";
+
+        return `
+          <li class="${classeLi}">
+            <div class="item-esq">
+              ${botaoStatus}
+              <div class="item-info">
+                <strong class="titulo-item">${idx + 1}. ${escaparHTML(item.desc)}</strong>
+              </div>
+            </div>
+            <div class="item-acoes">
+              <span class="${corClasse}" style="font-weight:700;">${sinal} ${formatarMoeda(item.valor)}</span>
+              <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar">Editar</button>
+              <button type="button" class="btn-icon del" onclick="removerLancamento('${tipo}', '${mes}', '${item.id}')" title="Excluir">✕</button>
+            </div>
+          </li>
+        `;
+      }).join("");
+    }
+
+    async function alternarPaga(mes, id) {
+      const item = db.meses[mes]?.despesas.find(i => i.id === id);
+      if (!item) return;
+      item.paga = !Boolean(item.paga);
+      render();
+      await salvarTudo(true);
     }
 
     function renderCofrinho() {
@@ -582,7 +675,7 @@
       const desc = document.getElementById("descReceita").value.trim();
       const valor = parseFloat(document.getElementById("valReceita").value);
       if (!desc || isNaN(valor) || valor <= 0) return;
-      db.meses[mes].receitas.push({ id: crypto.randomUUID(), desc, valor });
+      db.meses[mes].receitas.push({ id: gerarId(), desc, valor });
       e.target.reset();
       document.getElementById("descReceita").focus();
       render();
@@ -594,9 +687,12 @@
       const mes = obterMesAtual();
       const desc = document.getElementById("descDespesa").value.trim();
       const valor = parseFloat(document.getElementById("valDespesa").value);
+      const paga = document.getElementById("statusDespesaInicial").value === "true";
       if (!desc || isNaN(valor) || valor <= 0) return;
-      db.meses[mes].despesas.push({ id: crypto.randomUUID(), desc, valor });
-      e.target.reset();
+      db.meses[mes].despesas.push({ id: gerarId(), desc, valor, paga });
+      document.getElementById("descDespesa").value = "";
+      document.getElementById("valDespesa").value = "";
+      document.getElementById("statusDespesaInicial").value = "false";
       document.getElementById("descDespesa").focus();
       render();
       await salvarTudo(true);
@@ -609,7 +705,7 @@
       const valor = parseFloat(document.getElementById("valCofrinho").value);
       if (isNaN(valor) || valor <= 0) return;
       db.cofrinho.push({
-        id: crypto.randomUUID(),
+        id: gerarId(),
         tipo,
         desc,
         valor,
@@ -622,13 +718,17 @@
 
     async function iniciarApp() {
       render();
-      const { data } = await supabaseClient.auth.getSession();
-      if (data && data.session && data.session.user) {
-        usuarioAtual = data.session.user;
-        atualizarInterfaceConta();
-        await baixarDaNuvem();
-      } else {
-        atualizarInterfaceConta();
+      atualizarInterfaceConta();
+      if (!supabaseClient) return;
+      try {
+        const { data } = await supabaseClient.auth.getSession();
+        if (data && data.session && data.session.user) {
+          usuarioAtual = data.session.user;
+          atualizarInterfaceConta();
+          await baixarDaNuvem();
+        }
+      } catch (err) {
+        console.error("Erro ao verificar sessão:", err);
       }
     }
 
