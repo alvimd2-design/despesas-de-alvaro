@@ -243,32 +243,7 @@
   <script>
     const SUPABASE_URL = "https://jmmcvotpdpkjjjgicxdv.supabase.co";
     const SUPABASE_KEY = "sb_publishable_1XmoOyzT0tXOARh7Qzoc_w_49zXOj_0";
-
-    let supabaseClient = null;
-    try {
-      if (window.supabase && typeof window.supabase.createClient === "function") {
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-      }
-    } catch (err) {
-      console.error("Falha ao inicializar Supabase:", err);
-    }
-
-    function garantirClienteSupabase() {
-      if (supabaseClient) return true;
-      if (window.supabase && typeof window.supabase.createClient === "function") {
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-        return true;
-      }
-      alert("A biblioteca do Supabase não carregou. Recarregue a página com Ctrl + F5 ou verifique bloqueadores de rede/extensões.");
-      return false;
-    }
-
-    function gerarId() {
-      if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-        return crypto.randomUUID();
-      }
-      return "id_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
-    }
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const STORAGE_KEY = "despesas_de_alvaro_v3";
     let usuarioAtual = null;
@@ -301,13 +276,13 @@
 
     async function salvarTudo(sincronizarNuvem = true) {
       salvarDBLocal();
-      if (sincronizarNuvem && usuarioAtual && supabaseClient) {
+      if (sincronizarNuvem && usuarioAtual) {
         await enviarParaNuvem();
       }
     }
 
     async function enviarParaNuvem() {
-      if (!usuarioAtual || !garantirClienteSupabase()) return;
+      if (!usuarioAtual) return;
       definirStatus("Sincronizando com a nuvem...");
       const { error } = await supabaseClient
         .from("dados_alvaro")
@@ -325,7 +300,7 @@
     }
 
     async function baixarDaNuvem() {
-      if (!usuarioAtual || !garantirClienteSupabase()) return;
+      if (!usuarioAtual) return;
       definirStatus("Buscando dados na nuvem...");
       const { data, error } = await supabaseClient
         .from("dados_alvaro")
@@ -360,7 +335,6 @@
     }
 
     async function cadastrarConta() {
-      if (!garantirClienteSupabase()) return;
       const email = document.getElementById("emailAuth").value.trim();
       const password = document.getElementById("senhaAuth").value;
       if (!email || password.length < 6) {
@@ -372,7 +346,7 @@
         alert("Erro ao criar conta: " + error.message);
         return;
       }
-      if (data && data.user) {
+      if (data.user) {
         usuarioAtual = data.user;
         atualizarInterfaceConta();
         await enviarParaNuvem();
@@ -381,7 +355,6 @@
     }
 
     async function entrarConta() {
-      if (!garantirClienteSupabase()) return;
       const email = document.getElementById("emailAuth").value.trim();
       const password = document.getElementById("senhaAuth").value;
       if (!email || !password) {
@@ -393,17 +366,13 @@
         alert("Erro ao entrar: " + error.message);
         return;
       }
-      if (data && data.user) {
-        usuarioAtual = data.user;
-        atualizarInterfaceConta();
-        await baixarDaNuvem();
-      }
+      usuarioAtual = data.user;
+      atualizarInterfaceConta();
+      await baixarDaNuvem();
     }
 
     async function sairConta() {
-      if (supabaseClient) {
-        await supabaseClient.auth.signOut();
-      }
+      await supabaseClient.auth.signOut();
       usuarioAtual = null;
       atualizarInterfaceConta();
       definirStatus("Desconectado da nuvem (dados mantidos no aparelho).");
@@ -613,7 +582,7 @@
       const desc = document.getElementById("descReceita").value.trim();
       const valor = parseFloat(document.getElementById("valReceita").value);
       if (!desc || isNaN(valor) || valor <= 0) return;
-      db.meses[mes].receitas.push({ id: gerarId(), desc, valor });
+      db.meses[mes].receitas.push({ id: crypto.randomUUID(), desc, valor });
       e.target.reset();
       document.getElementById("descReceita").focus();
       render();
@@ -626,7 +595,7 @@
       const desc = document.getElementById("descDespesa").value.trim();
       const valor = parseFloat(document.getElementById("valDespesa").value);
       if (!desc || isNaN(valor) || valor <= 0) return;
-      db.meses[mes].despesas.push({ id: gerarId(), desc, valor });
+      db.meses[mes].despesas.push({ id: crypto.randomUUID(), desc, valor });
       e.target.reset();
       document.getElementById("descDespesa").focus();
       render();
@@ -640,7 +609,7 @@
       const valor = parseFloat(document.getElementById("valCofrinho").value);
       if (isNaN(valor) || valor <= 0) return;
       db.cofrinho.push({
-        id: gerarId(),
+        id: crypto.randomUUID(),
         tipo,
         desc,
         valor,
@@ -653,17 +622,13 @@
 
     async function iniciarApp() {
       render();
-      atualizarInterfaceConta();
-      if (!supabaseClient) return;
-      try {
-        const { data } = await supabaseClient.auth.getSession();
-        if (data && data.session && data.session.user) {
-          usuarioAtual = data.session.user;
-          atualizarInterfaceConta();
-          await baixarDaNuvem();
-        }
-      } catch (err) {
-        console.error("Erro ao verificar sessão:", err);
+      const { data } = await supabaseClient.auth.getSession();
+      if (data && data.session && data.session.user) {
+        usuarioAtual = data.session.user;
+        atualizarInterfaceConta();
+        await baixarDaNuvem();
+      } else {
+        atualizarInterfaceConta();
       }
     }
 
