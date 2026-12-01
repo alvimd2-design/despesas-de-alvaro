@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Despesas de Alvaro</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -27,6 +28,7 @@
       gap: 12px; background: var(--card); padding: 16px; border-radius: 12px; border: 1px solid var(--border);
     }
     header h1 { font-size: 1.3rem; }
+    .header-direita { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .mes-box { display: flex; align-items: center; gap: 8px; }
 
     input, select, button {
@@ -38,9 +40,9 @@
     .btn-green { background: var(--green); color: #052e16; border: none; }
     .btn-red { background: var(--red); color: #fff; border: none; }
     .btn-amber { background: var(--amber); color: #1c1917; border: none; }
+    .btn-blue { background: var(--blue); color: #082f49; border: none; }
     .btn-ghost { background: transparent; }
 
-    /* Cards de Resumo Sempre Visíveis */
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
     .card {
       background: var(--card); padding: 16px; border-radius: 12px; border: 1px solid var(--border);
@@ -52,7 +54,6 @@
     .blue { color: var(--blue); }
     .amber { color: var(--amber); }
 
-    /* Navegação por Abas */
     .tabs {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
       background: var(--card); padding: 6px; border-radius: 12px; border: 1px solid var(--border);
@@ -92,7 +93,12 @@
 
     .cofrinho-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
     .vazio { color: var(--muted); font-size: 0.9rem; text-align: center; padding: 18px 0; }
-    .backup-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .footer-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .backup-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sync-status { font-size: 0.85rem; color: var(--muted); }
+    .auth-box { display: grid; gap: 10px; margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -100,15 +106,40 @@
     <header>
       <div>
         <h1>Despesas de Alvaro</h1>
-        <small style="color: var(--muted);">Salvo no aparelho • Sem limite de lançamentos</small>
+        <small id="subtituloStatus" style="color: var(--muted);">Modo local ativo • Sincronização opcional</small>
       </div>
-      <div class="mes-box">
-        <label for="mesReferencia" class="label" style="margin:0;">Mês:</label>
-        <input type="month" id="mesReferencia" />
+      <div class="header-direita">
+        <div class="mes-box">
+          <label for="mesReferencia" class="label" style="margin:0;">Mês:</label>
+          <input type="month" id="mesReferencia" />
+        </div>
+        <button type="button" class="btn-ghost" onclick="sincronizarAgora()">Sincronizar</button>
       </div>
     </header>
 
-    <!-- Resumo Sempre Visível no Topo -->
+    <!-- Painel de Conta / Sincronização Nuvem Gratuita -->
+    <section class="card">
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+        <div>
+          <h2 style="font-size:1.05rem;">Sincronização PC + Celular</h2>
+          <small id="infoConta" style="color: var(--muted);">Entre com seu e-mail e senha para manter tudo igual no PC e no celular.</small>
+        </div>
+        <button type="button" id="btnSair" class="btn-ghost" style="display:none;" onclick="sairConta()">Sair</button>
+      </div>
+
+      <div id="areaLogin" class="auth-box">
+        <div class="row">
+          <input type="email" id="emailAuth" placeholder="Seu e-mail" />
+          <input type="password" id="senhaAuth" placeholder="Sua senha (mín. 6 caracteres)" />
+        </div>
+        <div class="row">
+          <button type="button" class="btn-blue" onclick="entrarConta()">Entrar</button>
+          <button type="button" class="btn-ghost" onclick="cadastrarConta()">Criar conta</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Resumo Sempre Visível -->
     <section class="grid-3">
       <div class="card">
         <div class="label">Total de Receitas</div>
@@ -124,7 +155,7 @@
       </div>
     </section>
 
-    <!-- Abas de Navegação -->
+    <!-- Abas -->
     <nav class="tabs">
       <button type="button" class="tab-btn active" onclick="abrirAba('despesas', this)">Despesas</button>
       <button type="button" class="tab-btn" onclick="abrirAba('receitas', this)">Receitas</button>
@@ -196,28 +227,38 @@
       <ul id="listaCofrinho"></ul>
     </section>
 
-    <!-- Backup Simples -->
-    <div class="backup-bar">
-      <button type="button" class="btn-ghost" onclick="exportarDados()">Exportar Backup (.json)</button>
-      <label class="btn-ghost" style="cursor:pointer; border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-size:0.95rem;">
-        Importar Backup
-        <input type="file" id="inputImportar" accept=".json" style="display:none;" onchange="importarDados(event)" />
-      </label>
+    <!-- Status e Backup -->
+    <div class="footer-bar">
+      <span class="sync-status" id="statusSync">Pronto</span>
+      <div class="backup-bar">
+        <button type="button" class="btn-ghost" onclick="exportarDados()">Exportar Backup (.json)</button>
+        <label class="btn-ghost" style="cursor:pointer; border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-size:0.95rem;">
+          Importar Backup
+          <input type="file" id="inputImportar" accept=".json" style="display:none;" onchange="importarDados(event)" />
+        </label>
+      </div>
     </div>
   </div>
 
   <script>
-    const STORAGE_KEY = "despesas_de_alvaro_v2";
+    const SUPABASE_URL = "https://wdgcjhgpaiaoevzjtrz.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_XponfCFnrZzYzfRoVKVINg_BxwR5ipq";
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const STORAGE_KEY = "despesas_de_alvaro_v3";
+    let usuarioAtual = null;
 
     function estadoPadrao() {
       return { meses: {}, cofrinho: [] };
     }
 
-    let db = carregarDB();
+    let db = carregarDBLocal();
 
-    function carregarDB() {
+    function carregarDBLocal() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("despesas_de_alvaro_v1");
+        const raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem("despesas_de_alvaro_v2")
+          || localStorage.getItem("despesas_de_alvaro_v1");
         if (!raw) return estadoPadrao();
         const parsed = JSON.parse(raw);
         return {
@@ -229,8 +270,135 @@
       }
     }
 
-    function salvarDB() {
+    function salvarDBLocal() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    }
+
+    async function salvarTudo(sincronizarNuvem = true) {
+      salvarDBLocal();
+      if (sincronizarNuvem && usuarioAtual) {
+        await enviarParaNuvem();
+      }
+    }
+
+    async function enviarParaNuvem() {
+      if (!usuarioAtual) return;
+      definirStatus("Sincronizando com a nuvem...");
+      const { error } = await supabaseClient
+        .from("dados_alvaro")
+        .upsert({
+          user_id: usuarioAtual.id,
+          conteudo: db,
+          atualizado_em: new Date().toISOString()
+        }, { onConflict: "user_id" });
+
+      if (error) {
+        definirStatus("Erro ao sincronizar: " + error.message);
+      } else {
+        definirStatus("Sincronizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+      }
+    }
+
+    async function baixarDaNuvem() {
+      if (!usuarioAtual) return;
+      definirStatus("Buscando dados na nuvem...");
+      const { data, error } = await supabaseClient
+        .from("dados_alvaro")
+        .select("conteudo")
+        .eq("user_id", usuarioAtual.id)
+        .maybeSingle();
+
+      if (error) {
+        definirStatus("Erro ao buscar dados: " + error.message);
+        return;
+      }
+
+      if (data && data.conteudo) {
+        db = {
+          meses: data.conteudo.meses || {},
+          cofrinho: data.conteudo.cofrinho || []
+        };
+        salvarDBLocal();
+        render();
+        definirStatus("Dados atualizados da nuvem.");
+      } else {
+        await enviarParaNuvem();
+      }
+    }
+
+    async function sincronizarAgora() {
+      if (!usuarioAtual) {
+        alert("Faça login com seu e-mail e senha para sincronizar entre PC e celular.");
+        return;
+      }
+      await baixarDaNuvem();
+    }
+
+    async function cadastrarConta() {
+      const email = document.getElementById("emailAuth").value.trim();
+      const password = document.getElementById("senhaAuth").value;
+      if (!email || password.length < 6) {
+        alert("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
+        return;
+      }
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) {
+        alert("Erro ao criar conta: " + error.message);
+        return;
+      }
+      if (data.user) {
+        usuarioAtual = data.user;
+        atualizarInterfaceConta();
+        await enviarParaNuvem();
+        alert("Conta criada e conectada!");
+      }
+    }
+
+    async function entrarConta() {
+      const email = document.getElementById("emailAuth").value.trim();
+      const password = document.getElementById("senhaAuth").value;
+      if (!email || !password) {
+        alert("Preencha e-mail e senha.");
+        return;
+      }
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) {
+        alert("Erro ao entrar: " + error.message);
+        return;
+      }
+      usuarioAtual = data.user;
+      atualizarInterfaceConta();
+      await baixarDaNuvem();
+    }
+
+    async function sairConta() {
+      await supabaseClient.auth.signOut();
+      usuarioAtual = null;
+      atualizarInterfaceConta();
+      definirStatus("Desconectado da nuvem (dados mantidos no aparelho).");
+    }
+
+    function atualizarInterfaceConta() {
+      const areaLogin = document.getElementById("areaLogin");
+      const btnSair = document.getElementById("btnSair");
+      const infoConta = document.getElementById("infoConta");
+      const subtitulo = document.getElementById("subtituloStatus");
+
+      if (usuarioAtual) {
+        areaLogin.style.display = "none";
+        btnSair.style.display = "inline-block";
+        infoConta.textContent = "Conectado como: " + usuarioAtual.email;
+        subtitulo.textContent = "Sincronização automática ativa (PC + Celular)";
+      } else {
+        areaLogin.style.display = "grid";
+        btnSair.style.display = "none";
+        infoConta.textContent = "Entre com seu e-mail e senha para manter tudo igual no PC e no celular.";
+        subtitulo.textContent = "Modo local ativo • Entre para sincronizar na nuvem";
+      }
+    }
+
+    function definirStatus(texto) {
+      document.getElementById("statusSync").textContent = texto;
     }
 
     function abrirAba(nome, btn) {
@@ -282,7 +450,7 @@
       renderLista("listaReceitas", dadosMes.receitas, "receita", mes, "green", "+");
       renderLista("listaDespesas", dadosMes.despesas, "despesa", mes, "red", "-");
       renderCofrinho();
-      salvarDB();
+      salvarDBLocal();
     }
 
     function renderLista(elementId, itens, tipo, mes, corClasse, sinal) {
@@ -298,7 +466,7 @@
           </div>
           <div class="item-acoes">
             <span class="${corClasse}" style="font-weight:700;">${sinal} ${formatarMoeda(item.valor)}</span>
-            <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar valor">Editar</button>
+            <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar">Editar</button>
             <button type="button" class="btn-icon del" onclick="removerLancamento('${tipo}', '${mes}', '${item.id}')" title="Excluir">✕</button>
           </div>
         </li>
@@ -337,7 +505,7 @@
       }).join("");
     }
 
-    function editarLancamento(tipo, mes, id) {
+    async function editarLancamento(tipo, mes, id) {
       const lista = tipo === "receita" ? db.meses[mes].receitas : db.meses[mes].despesas;
       const item = lista.find(i => i.id === id);
       if (!item) return;
@@ -352,20 +520,23 @@
         item.desc = novaDesc.trim();
         item.valor = novoVal;
         render();
+        await salvarTudo(true);
       }
     }
 
-    function removerLancamento(tipo, mes, id) {
+    async function removerLancamento(tipo, mes, id) {
       const lista = tipo === "receita" ? db.meses[mes].receitas : db.meses[mes].despesas;
       const idx = lista.findIndex(i => i.id === id);
       if (idx !== -1) lista.splice(idx, 1);
       render();
+      await salvarTudo(true);
     }
 
-    function removerCofrinho(id) {
+    async function removerCofrinho(id) {
       const idx = db.cofrinho.findIndex(m => m.id === id);
       if (idx !== -1) db.cofrinho.splice(idx, 1);
       render();
+      await salvarTudo(true);
     }
 
     function escaparHTML(texto) {
@@ -388,12 +559,13 @@
       const file = event.target.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           const dados = JSON.parse(reader.result);
           db = { meses: dados.meses || {}, cofrinho: dados.cofrinho || [] };
           render();
-          alert("Backup do Alvaro restaurado com sucesso!");
+          await salvarTudo(true);
+          alert("Backup restaurado com sucesso!");
         } catch {
           alert("Arquivo de backup inválido.");
         }
@@ -404,7 +576,7 @@
 
     document.getElementById("mesReferencia").addEventListener("change", render);
 
-    document.getElementById("formReceita").addEventListener("submit", (e) => {
+    document.getElementById("formReceita").addEventListener("submit", async (e) => {
       e.preventDefault();
       const mes = obterMesAtual();
       const desc = document.getElementById("descReceita").value.trim();
@@ -414,9 +586,10 @@
       e.target.reset();
       document.getElementById("descReceita").focus();
       render();
+      await salvarTudo(true);
     });
 
-    document.getElementById("formDespesa").addEventListener("submit", (e) => {
+    document.getElementById("formDespesa").addEventListener("submit", async (e) => {
       e.preventDefault();
       const mes = obterMesAtual();
       const desc = document.getElementById("descDespesa").value.trim();
@@ -426,9 +599,10 @@
       e.target.reset();
       document.getElementById("descDespesa").focus();
       render();
+      await salvarTudo(true);
     });
 
-    document.getElementById("formCofrinho").addEventListener("submit", (e) => {
+    document.getElementById("formCofrinho").addEventListener("submit", async (e) => {
       e.preventDefault();
       const tipo = document.getElementById("tipoCofrinho").value;
       const desc = document.getElementById("descCofrinho").value.trim();
@@ -443,9 +617,22 @@
       });
       e.target.reset();
       render();
+      await salvarTudo(true);
     });
 
-    render();
+    async function iniciarApp() {
+      render();
+      const { data } = await supabaseClient.auth.getSession();
+      if (data && data.session && data.session.user) {
+        usuarioAtual = data.session.user;
+        atualizarInterfaceConta();
+        await baixarDaNuvem();
+      } else {
+        atualizarInterfaceConta();
+      }
+    }
+
+    iniciarApp();
   </script>
 </body>
 </html>
