@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Despesas de Alvaro</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    if (!window.supabase) {
+      document.write('<script src="https://unpkg.com/@supabase/supabase-js@2"><\/script>');
+    }
+  </script>
   <style>
     :root {
       --bg: #0f172a;
@@ -37,6 +42,7 @@
     }
     button { cursor: pointer; font-weight: 600; transition: 0.15s; }
     button:hover { filter: brightness(1.1); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-green { background: var(--green); color: #052e16; border: none; }
     .btn-red { background: var(--red); color: #fff; border: none; }
     .btn-amber { background: var(--amber); color: #1c1917; border: none; }
@@ -124,6 +130,11 @@
     .backup-bar { display: flex; flex-wrap: wrap; gap: 8px; }
     .sync-status { font-size: 0.85rem; color: var(--muted); }
     .auth-box { display: grid; gap: 10px; margin-top: 10px; }
+    .msg-auth {
+      font-size: 0.88rem; padding: 8px 10px; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border);
+      color: var(--amber); display: none;
+    }
   </style>
 </head>
 <body>
@@ -138,7 +149,7 @@
           <label for="mesReferencia" class="label" style="margin:0;">Mês:</label>
           <input type="month" id="mesReferencia" />
         </div>
-        <button type="button" class="btn-ghost" onclick="sincronizarAgora()">Sincronizar</button>
+        <button type="button" id="btnSincronizar" class="btn-ghost">Sincronizar</button>
       </div>
     </header>
 
@@ -149,18 +160,19 @@
           <h2 style="font-size:1.05rem;">Sincronização PC + Celular</h2>
           <small id="infoConta" style="color: var(--muted);">Entre com seu e-mail e senha para manter tudo igual no PC e no celular.</small>
         </div>
-        <button type="button" id="btnSair" class="btn-ghost" style="display:none;" onclick="sairConta()">Sair</button>
+        <button type="button" id="btnSair" class="btn-ghost" style="display:none;">Sair</button>
       </div>
 
       <div id="areaLogin" class="auth-box">
         <div class="row">
-          <input type="email" id="emailAuth" placeholder="Seu e-mail" />
-          <input type="password" id="senhaAuth" placeholder="Sua senha (mín. 6 caracteres)" />
+          <input type="email" id="emailAuth" placeholder="Seu e-mail" autocomplete="email" />
+          <input type="password" id="senhaAuth" placeholder="Sua senha (mín. 6 caracteres)" autocomplete="current-password" />
         </div>
         <div class="row">
-          <button type="button" class="btn-blue" onclick="entrarConta()">Entrar</button>
-          <button type="button" class="btn-ghost" onclick="cadastrarConta()">Criar conta</button>
+          <button type="button" id="btnEntrar" class="btn-blue">Entrar</button>
+          <button type="button" id="btnCadastrar" class="btn-ghost">Criar conta</button>
         </div>
+        <div id="msgAuth" class="msg-auth"></div>
       </div>
     </section>
 
@@ -285,22 +297,32 @@
     const SUPABASE_KEY = "sb_publishable_1XmoOyzT0tXOARh7Qzoc_w_49zXOj_0";
 
     let supabaseClient = null;
-    try {
-      if (window.supabase && typeof window.supabase.createClient === "function") {
-        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    function mostrarMensagemAuth(texto, isErro = true) {
+      const box = document.getElementById("msgAuth");
+      if (!box) return;
+      if (!texto) {
+        box.style.display = "none";
+        box.textContent = "";
+        return;
       }
-    } catch (err) {
-      console.error("Falha ao inicializar Supabase:", err);
+      box.style.display = "block";
+      box.style.color = isErro ? "var(--amber)" : "var(--green)";
+      box.textContent = texto;
     }
 
-    function garantirClienteSupabase() {
-      if (supabaseClient) return true;
+    window.addEventListener("error", (event) => {
+      mostrarMensagemAuth("Erro na página: " + (event.message || "verifique o console"), true);
+    });
+
+    function obterClienteSupabase() {
+      if (supabaseClient) return supabaseClient;
       if (window.supabase && typeof window.supabase.createClient === "function") {
         supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-        return true;
+        return supabaseClient;
       }
-      alert("A biblioteca do Supabase não carregou. Recarregue a página com Ctrl + F5.");
-      return false;
+      mostrarMensagemAuth("Não foi possível carregar o servidor de login. Verifique sua internet ou desative bloqueadores de script e aperte Ctrl + F5.", true);
+      return null;
     }
 
     function gerarId() {
@@ -341,15 +363,16 @@
 
     async function salvarTudo(sincronizarNuvem = true) {
       salvarDBLocal();
-      if (sincronizarNuvem && usuarioAtual && supabaseClient) {
+      if (sincronizarNuvem && usuarioAtual && obterClienteSupabase()) {
         await enviarParaNuvem();
       }
     }
 
     async function enviarParaNuvem() {
-      if (!usuarioAtual || !garantirClienteSupabase()) return;
+      const client = obterClienteSupabase();
+      if (!usuarioAtual || !client) return;
       definirStatus("Sincronizando com a nuvem...");
-      const { error } = await supabaseClient
+      const { error } = await client
         .from("dados_alvaro")
         .upsert({
           user_id: usuarioAtual.id,
@@ -365,9 +388,10 @@
     }
 
     async function baixarDaNuvem() {
-      if (!usuarioAtual || !garantirClienteSupabase()) return;
+      const client = obterClienteSupabase();
+      if (!usuarioAtual || !client) return;
       definirStatus("Buscando dados na nuvem...");
-      const { data, error } = await supabaseClient
+      const { data, error } = await client
         .from("dados_alvaro")
         .select("conteudo")
         .eq("user_id", usuarioAtual.id)
@@ -380,3 +404,168 @@
 
       if (data && data.conteudo) {
         db = {
+          meses: data.conteudo.meses || {},
+          cofrinho: data.conteudo.cofrinho || []
+        };
+        salvarDBLocal();
+        render();
+        definirStatus("Dados atualizados da nuvem.");
+      } else {
+        await enviarParaNuvem();
+      }
+    }
+
+    async function sincronizarAgora() {
+      if (!usuarioAtual) {
+        mostrarMensagemAuth("Faça login com seu e-mail e senha para sincronizar entre PC e celular.", true);
+        return;
+      }
+      await baixarDaNuvem();
+    }
+
+    async function cadastrarConta() {
+      mostrarMensagemAuth("Conectando para criar conta...", false);
+      const client = obterClienteSupabase();
+      if (!client) return;
+
+      const email = document.getElementById("emailAuth").value.trim();
+      const password = document.getElementById("senhaAuth").value;
+      if (!email || password.length < 6) {
+        mostrarMensagemAuth("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.", true);
+        return;
+      }
+
+      const btn = document.getElementById("btnCadastrar");
+      btn.disabled = true;
+      try {
+        const { data, error } = await client.auth.signUp({ email, password });
+        if (error) {
+          mostrarMensagemAuth("Erro ao criar conta: " + error.message, true);
+          return;
+        }
+        if (data && data.session && data.user) {
+          usuarioAtual = data.user;
+          mostrarMensagemAuth("", false);
+          atualizarInterfaceConta();
+          await enviarParaNuvem();
+        } else if (data && data.user) {
+          mostrarMensagemAuth("Conta criada! Verifique seu e-mail para confirmar o cadastro ou desative 'Confirm email' no Supabase.", false);
+        }
+      } catch (err) {
+        mostrarMensagemAuth("Falha inesperada ao criar conta: " + (err.message || err), true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function entrarConta() {
+      mostrarMensagemAuth("Entrando...", false);
+      const client = obterClienteSupabase();
+      if (!client) return;
+
+      const email = document.getElementById("emailAuth").value.trim();
+      const password = document.getElementById("senhaAuth").value;
+      if (!email || !password) {
+        mostrarMensagemAuth("Preencha e-mail e senha.", true);
+        return;
+      }
+
+      const btn = document.getElementById("btnEntrar");
+      btn.disabled = true;
+      try {
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        if (error) {
+          mostrarMensagemAuth("Erro ao entrar: " + error.message, true);
+          return;
+        }
+        if (data && data.user) {
+          usuarioAtual = data.user;
+          mostrarMensagemAuth("", false);
+          atualizarInterfaceConta();
+          await baixarDaNuvem();
+        }
+      } catch (err) {
+        mostrarMensagemAuth("Falha inesperada ao entrar: " + (err.message || err), true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function sairConta() {
+      const client = obterClienteSupabase();
+      if (client) {
+        await client.auth.signOut();
+      }
+      usuarioAtual = null;
+      atualizarInterfaceConta();
+      definirStatus("Desconectado da nuvem (dados mantidos no aparelho).");
+    }
+
+    function atualizarInterfaceConta() {
+      const areaLogin = document.getElementById("areaLogin");
+      const btnSair = document.getElementById("btnSair");
+      const infoConta = document.getElementById("infoConta");
+      const subtitulo = document.getElementById("subtituloStatus");
+
+      if (usuarioAtual) {
+        areaLogin.style.display = "none";
+        btnSair.style.display = "inline-block";
+        infoConta.textContent = "Conectado como: " + usuarioAtual.email;
+        subtitulo.textContent = "Sincronização automática ativa (PC + Celular)";
+      } else {
+        areaLogin.style.display = "grid";
+        btnSair.style.display = "none";
+        infoConta.textContent = "Entre com seu e-mail e senha para manter tudo igual no PC e no celular.";
+        subtitulo.textContent = "Modo local ativo • Entre para sincronizar na nuvem";
+      }
+    }
+
+    function definirStatus(texto) {
+      document.getElementById("statusSync").textContent = texto;
+    }
+
+    function abrirAba(nome, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("aba-" + nome).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    function formatarMoeda(valor) {
+      return Number(valor || 0).toLocaleString("pt-BR", {
+        style: "currency",
+        currency: "BRL"
+      });
+    }
+
+    function obterMesAtual() {
+      const input = document.getElementById("mesReferencia");
+      if (!input.value) {
+        const hoje = new Date();
+        const ano = hoje.getFullYear();
+        const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+        input.value = `${ano}-${mes}`;
+      }
+      if (!db.meses[input.value]) {
+        db.meses[input.value] = { receitas: [], despesas: [] };
+      }
+      return input.value;
+    }
+
+    function ehAPagar(item) {
+      return Boolean(item.aPagar ?? item.naoPago);
+    }
+
+    function render() {
+      const mes = obterMesAtual();
+      const dadosMes = db.meses[mes];
+
+      const totalRec = dadosMes.receitas
+        .filter(item => !ehAPagar(item))
+        .reduce((acc, item) => acc + item.valor, 0);
+
+      const totalRecAPagar = dadosMes.receitas
+        .filter(ehAPagar)
+        .reduce((acc, item) => acc + item.valor, 0);
+
+      const totalDesp = dadosMes.despesas
