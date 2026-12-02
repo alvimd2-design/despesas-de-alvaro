@@ -290,6 +290,8 @@
     const SUPABASE_KEY = "sb_publishable_1XmoOyzT0tXOARh7Qzoc_w_49zXOj_0";
 
     let supabaseClient = null;
+    let sincronizandoAgora = false;
+    let ultimaChecagemAuto = 0;
 
     function mostrarMensagemAuth(texto, isErro = true) {
       const box = document.getElementById("msgAuth");
@@ -332,6 +334,14 @@
       return { meses: {}, cofrinho: [] };
     }
 
+    function temDados(obj) {
+      if (!obj) return false;
+      const meses = obj.meses || {};
+      const cofrinho = obj.cofrinho || [];
+      if (cofrinho.length > 0) return true;
+      return Object.values(meses).some(m => (m.receitas && m.receitas.length > 0) || (m.despesas && m.despesas.length > 0));
+    }
+
     let db = carregarDBLocal();
 
     function carregarDBLocal() {
@@ -363,49 +373,71 @@
 
     async function enviarParaNuvem() {
       const client = obterClienteSupabase();
-      if (!usuarioAtual || !client) return;
-      definirStatus("Sincronizando com a nuvem...");
-      const { error } = await client
-        .from("dados_alvaro")
-        .upsert({
-          user_id: usuarioAtual.id,
-          conteudo: db,
-          atualizado_em: new Date().toISOString()
-        }, { onConflict: "user_id" });
+      if (!usuarioAtual || !client || sincronizandoAgora) return;
+      sincronizandoAgora = true;
+      definirStatus("Salvando na nuvem...");
+      try {
+        const { error } = await client
+          .from("dados_alvaro")
+          .upsert({
+            user_id: usuarioAtual.id,
+            conteudo: db,
+            atualizado_em: new Date().toISOString()
+          }, { onConflict: "user_id" });
 
-      if (error) {
-        definirStatus("Erro ao sincronizar: " + error.message);
-      } else {
-        definirStatus("Sincronizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+        if (error) {
+          definirStatus("Erro ao salvar na nuvem: " + error.message);
+        } else {
+          definirStatus("Salvo na nuvem às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+        }
+      } finally {
+        sincronizandoAgora = false;
       }
     }
 
-    async function baixarDaNuvem() {
+    async function baixarDaNuvem(silencioso = false) {
       const client = obterClienteSupabase();
-      if (!usuarioAtual || !client) return;
-      definirStatus("Buscando dados na nuvem...");
-      const { data, error } = await client
-        .from("dados_alvaro")
-        .select("conteudo")
-        .eq("user_id", usuarioAtual.id)
-        .maybeSingle();
+      if (!usuarioAtual || !client || sincronizandoAgora) return;
+      sincronizandoAgora = true;
+      if (!silencioso) definirStatus("Atualizando da nuvem...");
+      try {
+        const { data, error } = await client
+          .from("dados_alvaro")
+          .select("conteudo")
+          .eq("user_id", usuarioAtual.id)
+          .maybeSingle();
 
-      if (error) {
-        definirStatus("Erro ao buscar dados: " + error.message);
-        return;
-      }
+        if (error) {
+          definirStatus("Erro ao buscar da nuvem: " + error.message);
+          return;
+        }
 
-      if (data && data.conteudo) {
-        db = {
-          meses: data.conteudo.meses || {},
-          cofrinho: data.conteudo.cofrinho || []
-        };
-        salvarDBLocal();
-        render();
-        definirStatus("Dados atualizados da nuvem.");
-      } else {
-        await enviarParaNuvem();
+        if (data && data.conteudo && temDados(data.conteudo)) {
+          db = {
+            meses: data.conteudo.meses || {},
+            cofrinho: data.conteudo.cofrinho || []
+          };
+          salvarDBLocal();
+          render();
+          definirStatus("Atualizado às " + new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+        } else if (temDados(db)) {
+          sincronizandoAgora = false;
+          await enviarParaNuvem();
+          return;
+        } else {
+          definirStatus("Nuvem conectada • Sem lançamentos ainda");
+        }
+      } finally {
+        sincronizandoAgora = false;
       }
+    }
+
+    async function atualizarAutomaticoAoVoltar() {
+      if (!usuarioAtual) return;
+      const agora = Date.now();
+      if (agora - ultimaChecagemAuto < 4000) return;
+      ultimaChecagemAuto = agora;
+      await baixarDaNuvem(true);
     }
 
     async function sincronizarAgora() {
@@ -413,7 +445,7 @@
         mostrarMensagemAuth("Faça login com seu e-mail e senha para sincronizar entre PC e celular.", true);
         return;
       }
-      await baixarDaNuvem();
+      await baixarDaNuvem(false);
     }
 
     async function cadastrarConta() {
@@ -440,7 +472,7 @@
           usuarioAtual = data.user;
           mostrarMensagemAuth("", false);
           atualizarInterfaceConta();
-          await enviarParaNuvem();
+          await baixarDaNuvem(false);
         } else if (data && data.user) {
           mostrarMensagemAuth("Conta criada! Verifique seu e-mail para confirmar o cadastro ou desative 'Confirm email' no Supabase.", false);
         }
@@ -475,7 +507,7 @@
           usuarioAtual = data.user;
           mostrarMensagemAuth("", false);
           atualizarInterfaceConta();
-          await baixarDaNuvem();
+          await baixarDaNuvem(false);
         }
       } catch (err) {
         mostrarMensagemAuth("Falha inesperada ao entrar: " + (err.message || err), true);
@@ -504,7 +536,7 @@
         areaLogin.style.display = "none";
         btnSair.style.display = "inline-block";
         infoConta.textContent = "Conectado como: " + usuarioAtual.email;
-        subtitulo.textContent = "Sincronização automática ativa (PC + Celular)";
+        subtitulo.textContent = "Atualização automática ativa (PC + Celular)";
       } else {
         areaLogin.style.display = "grid";
         btnSair.style.display = "none";
@@ -748,6 +780,13 @@
     document.getElementById("btnSincronizar").addEventListener("click", sincronizarAgora);
     document.getElementById("mesReferencia").addEventListener("change", render);
 
+    window.addEventListener("focus", atualizarAutomaticoAoVoltar);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        atualizarAutomaticoAoVoltar();
+      }
+    });
+
     document.getElementById("formReceita").addEventListener("submit", async (e) => {
       e.preventDefault();
       const mes = obterMesAtual();
@@ -808,7 +847,7 @@
         if (data && data.session && data.session.user) {
           usuarioAtual = data.session.user;
           atualizarInterfaceConta();
-          await baixarDaNuvem();
+          await baixarDaNuvem(false);
         }
       } catch (err) {
         mostrarMensagemAuth("Erro ao verificar sessão: " + (err.message || err), true);
