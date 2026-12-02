@@ -291,6 +291,7 @@
 
     let supabaseClient = null;
     let sincronizandoAgora = false;
+    let salvamentoPendente = false;
     let ultimaChecagemAuto = 0;
 
     function mostrarMensagemAuth(texto, isErro = true) {
@@ -373,8 +374,13 @@
 
     async function enviarParaNuvem() {
       const client = obterClienteSupabase();
-      if (!usuarioAtual || !client || sincronizandoAgora) return;
+      if (!usuarioAtual || !client) return;
+      if (sincronizandoAgora) {
+        salvamentoPendente = true;
+        return;
+      }
       sincronizandoAgora = true;
+      salvamentoPendente = false;
       definirStatus("Salvando na nuvem...");
       try {
         const { error } = await client
@@ -392,6 +398,9 @@
         }
       } finally {
         sincronizandoAgora = false;
+        if (salvamentoPendente) {
+          await enviarParaNuvem();
+        }
       }
     }
 
@@ -412,7 +421,7 @@
           return;
         }
 
-        if (data && data.conteudo && temDados(data.conteudo)) {
+        if (data && data.conteudo) {
           db = {
             meses: data.conteudo.meses || {},
             cofrinho: data.conteudo.cofrinho || []
