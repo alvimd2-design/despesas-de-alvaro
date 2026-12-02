@@ -293,6 +293,11 @@
     let sincronizandoAgora = false;
     let salvamentoPendente = false;
     let ultimaChecagemAuto = 0;
+    let acaoLocalRecenteAte = 0;
+
+    function marcarAcaoLocalRecente() {
+      acaoLocalRecenteAte = Date.now() + 8000;
+    }
 
     function mostrarMensagemAuth(texto, isErro = true) {
       const box = document.getElementById("msgAuth");
@@ -367,6 +372,7 @@
     }
 
     async function salvarTudo(sincronizarNuvem = true) {
+      marcarAcaoLocalRecente();
       db.atualizadoEm = Date.now();
       salvarDBLocal();
       if (sincronizarNuvem && usuarioAtual && obterClienteSupabase()) {
@@ -433,8 +439,9 @@
             (data.atualizado_em ? new Date(data.atualizado_em).getTime() : 0)
           );
           const localTs = Number(db.atualizadoEm || 0);
+          const acabouDeMexerAqui = Date.now() < acaoLocalRecenteAte;
 
-          if (localTs > nuvemTs) {
+          if (acabouDeMexerAqui && localTs > nuvemTs) {
             sincronizandoAgora = false;
             await enviarParaNuvem();
             return;
