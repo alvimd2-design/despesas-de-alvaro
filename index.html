@@ -153,7 +153,6 @@
       </div>
     </header>
 
-    <!-- Painel de Conta / Sincronização Nuvem Gratuita -->
     <section class="card">
       <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
         <div>
@@ -176,7 +175,6 @@
       </div>
     </section>
 
-    <!-- Resumo Mensal (Receitas e Despesas do mês; não mistura com o Cofrinho) -->
     <section class="grid-3">
       <div class="card">
         <div class="label">Total de Receitas</div>
@@ -192,14 +190,12 @@
       </div>
     </section>
 
-    <!-- Abas -->
     <nav class="tabs">
       <button type="button" class="tab-btn active" onclick="abrirAba('despesas', this)">Despesas</button>
       <button type="button" class="tab-btn" onclick="abrirAba('receitas', this)">Receitas</button>
       <button type="button" class="tab-btn" onclick="abrirAba('cofrinho', this)">Cofrinho</button>
     </nav>
 
-    <!-- ABA DESPESAS -->
     <section id="aba-despesas" class="card tab-panel active">
       <h2>Despesas de Alvaro</h2>
       <small style="color: var(--muted);">Marque <strong>A pagar</strong> para tirar o valor do Total de Despesas.</small>
@@ -223,7 +219,6 @@
       <ul id="listaDespesas"></ul>
     </section>
 
-    <!-- ABA RECEITAS -->
     <section id="aba-receitas" class="card tab-panel">
       <h2>Receitas de Alvaro</h2>
       <small style="color: var(--muted);">Marque <strong>A pagar</strong> para tirar o valor do Total de Receitas.</small>
@@ -247,7 +242,6 @@
       <ul id="listaReceitas"></ul>
     </section>
 
-    <!-- ABA COFRINHO (Soma e controle totalmente separados das receitas e despesas) -->
     <section id="aba-cofrinho" class="card tab-panel">
       <div class="cofrinho-topo">
         <div>
@@ -279,7 +273,6 @@
       <ul id="listaCofrinho"></ul>
     </section>
 
-    <!-- Status e Backup -->
     <div class="footer-bar">
       <span class="sync-status" id="statusSync">Pronto</span>
       <div class="backup-bar">
@@ -321,7 +314,7 @@
         supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
         return supabaseClient;
       }
-      mostrarMensagemAuth("Não foi possível carregar o servidor de login. Verifique sua internet ou desative bloqueadores de script e aperte Ctrl + F5.", true);
+      mostrarMensagemAuth("Não foi possível carregar o servidor de login. Verifique sua internet ou desative bloqueadores e aperte Ctrl + F5.", true);
       return null;
     }
 
@@ -590,8 +583,8 @@
       document.getElementById("resumoAPagarReceitas").textContent =
         `A pagar (fora do total): ${formatarMoeda(totalRecAPagar)}`;
 
-      document.getElementById("qtdDespesas").textContent = `${dadosMes.despesas.length}${dadosMes.despesas.length === 1 ? "item" : "itens"}`;
-      document.getElementById("qtdReceitas").textContent = `${dadosMes.receitas.length}${dadosMes.receitas.length === 1 ? "item" : "itens"}`;
+      document.getElementById("qtdDespesas").textContent = `${dadosMes.despesas.length} ${dadosMes.despesas.length === 1 ? "item" : "itens"}`;
+      document.getElementById("qtdReceitas").textContent = `${dadosMes.receitas.length} ${dadosMes.receitas.length === 1 ? "item" : "itens"}`;
 
       renderLista("listaReceitas", dadosMes.receitas, "receita", mes, "green", "+");
       renderLista("listaDespesas", dadosMes.despesas, "despesa", mes, "red", "-");
@@ -622,11 +615,12 @@
                 <span>A pagar</span>
               </label>
               <div class="item-info">
-                <strong class="titulo-item">${idx + 1}. ${escaparHTML(item.desc)}</strong>${aPagar ? `<small>Marcado como A pagar • fora do total</small>` : ""}
+                <strong class="titulo-item">${idx + 1}. ${escaparHTML(item.desc)}</strong>
+                ${aPagar ? `<small>Marcado como A pagar • fora do total</small>` : ""}
               </div>
             </div>
             <div class="item-acoes">
-              <span class="${corClasse} valor-item" style="font-weight:700;">${sinal}${formatarMoeda(item.valor)}</span>
+              <span class="${corClasse} valor-item" style="font-weight:700;">${sinal} ${formatarMoeda(item.valor)}</span>
               <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar">Editar</button>
               <button type="button" class="btn-icon del" onclick="removerLancamento('${tipo}', '${mes}', '${item.id}')" title="Excluir">✕</button>
             </div>
@@ -652,7 +646,7 @@
 
       document.getElementById("saldoCofrinho").textContent = formatarMoeda(saldo);
       document.getElementById("qtdCofrinho").textContent =
-        `${db.cofrinho.length}${db.cofrinho.length === 1 ? "movimentação" : "movimentações"}`;
+        `${db.cofrinho.length} ${db.cofrinho.length === 1 ? "movimentação" : "movimentações"}`;
 
       const ul = document.getElementById("listaCofrinho");
       if (!db.cofrinho.length) {
@@ -675,3 +669,153 @@
               <button type="button" class="btn-icon del" onclick="removerCofrinho('${mov.id}')" title="Excluir">✕</button>
             </div>
           </li>
+        `;
+      }).join("");
+    }
+
+    async function editarLancamento(tipo, mes, id) {
+      const lista = tipo === "receita" ? db.meses[mes].receitas : db.meses[mes].despesas;
+      const item = lista.find(i => i.id === id);
+      if (!item) return;
+
+      const novaDesc = prompt("Nome do lançamento:", item.desc);
+      if (novaDesc === null) return;
+      const novoValStr = prompt("Novo valor (R$):", String(item.valor));
+      if (novoValStr === null) return;
+
+      const novoVal = parseFloat(novoValStr.replace(",", "."));
+      if (novaDesc.trim() && !isNaN(novoVal) && novoVal > 0) {
+        item.desc = novaDesc.trim();
+        item.valor = novoVal;
+        render();
+        await salvarTudo(true);
+      }
+    }
+
+    async function removerLancamento(tipo, mes, id) {
+      const lista = tipo === "receita" ? db.meses[mes].receitas : db.meses[mes].despesas;
+      const idx = lista.findIndex(i => i.id === id);
+      if (idx !== -1) lista.splice(idx, 1);
+      render();
+      await salvarTudo(true);
+    }
+
+    async function removerCofrinho(id) {
+      const idx = db.cofrinho.findIndex(m => m.id === id);
+      if (idx !== -1) db.cofrinho.splice(idx, 1);
+      render();
+      await salvarTudo(true);
+    }
+
+    function escaparHTML(texto) {
+      const div = document.createElement("div");
+      div.textContent = texto;
+      return div.innerHTML;
+    }
+
+    function exportarDados() {
+      const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `backup-despesas-alvaro-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importarDados(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const dados = JSON.parse(reader.result);
+          db = { meses: dados.meses || {}, cofrinho: dados.cofrinho || [] };
+          render();
+          await salvarTudo(true);
+          alert("Backup restaurado com sucesso!");
+        } catch {
+          alert("Arquivo de backup inválido.");
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = "";
+    }
+
+    document.getElementById("btnEntrar").addEventListener("click", entrarConta);
+    document.getElementById("btnCadastrar").addEventListener("click", cadastrarConta);
+    document.getElementById("btnSair").addEventListener("click", sairConta);
+    document.getElementById("btnSincronizar").addEventListener("click", sincronizarAgora);
+    document.getElementById("mesReferencia").addEventListener("change", render);
+
+    document.getElementById("formReceita").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const mes = obterMesAtual();
+      const desc = document.getElementById("descReceita").value.trim();
+      const valor = parseFloat(document.getElementById("valReceita").value);
+      const aPagar = document.getElementById("statusReceitaInicial").value === "true";
+      if (!desc || isNaN(valor) || valor <= 0) return;
+      db.meses[mes].receitas.push({ id: gerarId(), desc, valor, aPagar });
+      document.getElementById("descReceita").value = "";
+      document.getElementById("valReceita").value = "";
+      document.getElementById("statusReceitaInicial").value = "false";
+      document.getElementById("descReceita").focus();
+      render();
+      await salvarTudo(true);
+    });
+
+    document.getElementById("formDespesa").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const mes = obterMesAtual();
+      const desc = document.getElementById("descDespesa").value.trim();
+      const valor = parseFloat(document.getElementById("valDespesa").value);
+      const aPagar = document.getElementById("statusDespesaInicial").value === "true";
+      if (!desc || isNaN(valor) || valor <= 0) return;
+      db.meses[mes].despesas.push({ id: gerarId(), desc, valor, aPagar });
+      document.getElementById("descDespesa").value = "";
+      document.getElementById("valDespesa").value = "";
+      document.getElementById("statusDespesaInicial").value = "false";
+      document.getElementById("descDespesa").focus();
+      render();
+      await salvarTudo(true);
+    });
+
+    document.getElementById("formCofrinho").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const tipo = document.getElementById("tipoCofrinho").value;
+      const desc = document.getElementById("descCofrinho").value.trim();
+      const valor = parseFloat(document.getElementById("valCofrinho").value);
+      if (isNaN(valor) || valor <= 0) return;
+      db.cofrinho.push({
+        id: gerarId(),
+        tipo,
+        desc,
+        valor,
+        data: new Date().toLocaleDateString("pt-BR")
+      });
+      e.target.reset();
+      render();
+      await salvarTudo(true);
+    });
+
+    async function iniciarApp() {
+      render();
+      atualizarInterfaceConta();
+      const client = obterClienteSupabase();
+      if (!client) return;
+      try {
+        const { data } = await client.auth.getSession();
+        if (data && data.session && data.session.user) {
+          usuarioAtual = data.session.user;
+          atualizarInterfaceConta();
+          await baixarDaNuvem();
+        }
+      } catch (err) {
+        mostrarMensagemAuth("Erro ao verificar sessão: " + (err.message || err), true);
+      }
+    }
+
+    iniciarApp();
+  </script>
+</body>
+</html>
