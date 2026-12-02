@@ -312,7 +312,7 @@
     }
 
     window.addEventListener("error", (event) => {
-      mostrarMensagemAuth("Erro na página: " + (event.message || "verifique o console"), true);
+      mostrarMensagemAuth("Erro na página: " + (event.message || "verifique o código"), true);
     });
 
     function obterClienteSupabase() {
@@ -569,3 +569,109 @@
         .reduce((acc, item) => acc + item.valor, 0);
 
       const totalDesp = dadosMes.despesas
+        .filter(item => !ehAPagar(item))
+        .reduce((acc, item) => acc + item.valor, 0);
+
+      const totalDespAPagar = dadosMes.despesas
+        .filter(ehAPagar)
+        .reduce((acc, item) => acc + item.valor, 0);
+
+      const sobra = totalRec - totalDesp;
+
+      document.getElementById("totalReceitas").textContent = formatarMoeda(totalRec);
+      document.getElementById("totalDespesas").textContent = formatarMoeda(totalDesp);
+
+      const elSobra = document.getElementById("sobraMesSeguinte");
+      elSobra.textContent = formatarMoeda(sobra);
+      elSobra.className = "valor " + (sobra > 0 ? "green" : sobra < 0 ? "red" : "blue");
+
+      document.getElementById("resumoAPagarDespesas").textContent =
+        `A pagar (fora do total): ${formatarMoeda(totalDespAPagar)}`;
+      document.getElementById("resumoAPagarReceitas").textContent =
+        `A pagar (fora do total): ${formatarMoeda(totalRecAPagar)}`;
+
+      document.getElementById("qtdDespesas").textContent = `${dadosMes.despesas.length}${dadosMes.despesas.length === 1 ? "item" : "itens"}`;
+      document.getElementById("qtdReceitas").textContent = `${dadosMes.receitas.length}${dadosMes.receitas.length === 1 ? "item" : "itens"}`;
+
+      renderLista("listaReceitas", dadosMes.receitas, "receita", mes, "green", "+");
+      renderLista("listaDespesas", dadosMes.despesas, "despesa", mes, "red", "-");
+      renderCofrinho();
+      salvarDBLocal();
+    }
+
+    function renderLista(elementId, itens, tipo, mes, corClasse, sinal) {
+      const ul = document.getElementById(elementId);
+      if (!itens.length) {
+        ul.innerHTML = `<li class="vazio">Nenhum item adicionado ainda neste mês.</li>`;
+        return;
+      }
+
+      ul.innerHTML = itens.map((item, idx) => {
+        const aPagar = ehAPagar(item);
+        const classeLi = aPagar ? "item-a-pagar" : "item-ok";
+
+        return `
+          <li class="${classeLi}">
+            <div class="item-esq">
+              <label class="check-label ${aPagar ? "marcado" : ""}" title="Marque para tirar este item do total">
+                <input
+                  type="checkbox"
+                  ${aPagar ? "checked" : ""}
+                  onchange="alternarAPagar('${tipo}', '${mes}', '${item.id}', this.checked)"
+                />
+                <span>A pagar</span>
+              </label>
+              <div class="item-info">
+                <strong class="titulo-item">${idx + 1}. ${escaparHTML(item.desc)}</strong>${aPagar ? `<small>Marcado como A pagar • fora do total</small>` : ""}
+              </div>
+            </div>
+            <div class="item-acoes">
+              <span class="${corClasse} valor-item" style="font-weight:700;">${sinal}${formatarMoeda(item.valor)}</span>
+              <button type="button" class="btn-icon" onclick="editarLancamento('${tipo}', '${mes}', '${item.id}')" title="Editar">Editar</button>
+              <button type="button" class="btn-icon del" onclick="removerLancamento('${tipo}', '${mes}', '${item.id}')" title="Excluir">✕</button>
+            </div>
+          </li>
+        `;
+      }).join("");
+    }
+
+    async function alternarAPagar(tipo, mes, id, marcado) {
+      const lista = tipo === "receita" ? db.meses[mes]?.receitas : db.meses[mes]?.despesas;
+      const item = lista?.find(i => i.id === id);
+      if (!item) return;
+      item.aPagar = Boolean(marcado);
+      delete item.naoPago;
+      render();
+      await salvarTudo(true);
+    }
+
+    function renderCofrinho() {
+      const saldo = db.cofrinho.reduce((acc, mov) => {
+        return mov.tipo === "guardar" ? acc + mov.valor : acc - mov.valor;
+      }, 0);
+
+      document.getElementById("saldoCofrinho").textContent = formatarMoeda(saldo);
+      document.getElementById("qtdCofrinho").textContent =
+        `${db.cofrinho.length}${db.cofrinho.length === 1 ? "movimentação" : "movimentações"}`;
+
+      const ul = document.getElementById("listaCofrinho");
+      if (!db.cofrinho.length) {
+        ul.innerHTML = `<li class="vazio">Cofrinho do Alvaro sem movimentações ainda.</li>`;
+        return;
+      }
+
+      ul.innerHTML = [...db.cofrinho].reverse().map(mov => {
+        const guardar = mov.tipo === "guardar";
+        return `
+          <li>
+            <div class="item-info">
+              <strong>${escaparHTML(mov.desc || (guardar ? "Guardado no cofrinho" : "Resgate do cofrinho"))}</strong>
+              <small>${mov.data}</small>
+            </div>
+            <div class="item-acoes">
+              <span class="${guardar ? "amber" : "red"}" style="font-weight:700;">
+                ${guardar ? "+ " : "- "}${formatarMoeda(mov.valor)}
+              </span>
+              <button type="button" class="btn-icon del" onclick="removerCofrinho('${mov.id}')" title="Excluir">✕</button>
+            </div>
+          </li>
