@@ -332,7 +332,7 @@
     let usuarioAtual = null;
 
     function estadoPadrao() {
-      return { meses: {}, cofrinho: [] };
+      return { atualizadoEm: 0, meses: {}, cofrinho: [] };
     }
 
     function temDados(obj) {
@@ -353,6 +353,7 @@
         if (!raw) return estadoPadrao();
         const parsed = JSON.parse(raw);
         return {
+          atualizadoEm: Number(parsed.atualizadoEm || 0),
           meses: parsed.meses || {},
           cofrinho: parsed.cofrinho || []
         };
@@ -366,6 +367,7 @@
     }
 
     async function salvarTudo(sincronizarNuvem = true) {
+      db.atualizadoEm = Date.now();
       salvarDBLocal();
       if (sincronizarNuvem && usuarioAtual && obterClienteSupabase()) {
         await enviarParaNuvem();
@@ -383,12 +385,16 @@
       salvamentoPendente = false;
       definirStatus("Salvando na nuvem...");
       try {
+        const payload = {
+          ...db,
+          atualizadoEm: Number(db.atualizadoEm || Date.now())
+        };
         const { error } = await client
           .from("dados_alvaro")
           .upsert({
             user_id: usuarioAtual.id,
-            conteudo: db,
-            atualizado_em: new Date().toISOString()
+            conteudo: payload,
+            atualizado_em: new Date(payload.atualizadoEm).toISOString()
           }, { onConflict: "user_id" });
 
         if (error) {
@@ -412,7 +418,7 @@
       try {
         const { data, error } = await client
           .from("dados_alvaro")
-          .select("conteudo")
+          .select("conteudo, atualizado_em")
           .eq("user_id", usuarioAtual.id)
           .maybeSingle();
 
@@ -422,7 +428,20 @@
         }
 
         if (data && data.conteudo) {
+          const nuvemTs = Number(
+            data.conteudo.atualizadoEm ||
+            (data.atualizado_em ? new Date(data.atualizado_em).getTime() : 0)
+          );
+          const localTs = Number(db.atualizadoEm || 0);
+
+          if (localTs > nuvemTs) {
+            sincronizandoAgora = false;
+            await enviarParaNuvem();
+            return;
+          }
+
           db = {
+            atualizadoEm: nuvemTs,
             meses: data.conteudo.meses || {},
             cofrinho: data.conteudo.cofrinho || []
           };
@@ -771,7 +790,7 @@
       reader.onload = async () => {
         try {
           const dados = JSON.parse(reader.result);
-          db = { meses: dados.meses || {}, cofrinho: dados.cofrinho || [] };
+          db = { atualizadoEm: Date.now(), meses: dados.meses || {}, cofrinho: dados.cofrinho || [] };
           render();
           await salvarTudo(true);
           alert("Backup restaurado com sucesso!");
