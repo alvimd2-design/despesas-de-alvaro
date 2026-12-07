@@ -135,6 +135,23 @@
       background: rgba(15, 23, 42, 0.6); border: 1px solid var(--border);
       color: var(--amber); display: none;
     }
+
+    /* Modal de Edição */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.75);
+      display: none; align-items: center; justify-content: center;
+      padding: 16px; z-index: 1000;
+    }
+    .modal-backdrop.aberto { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 440px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      display: grid; gap: 12px; box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .modal-card h3 { font-size: 1.1rem; }
+    .campo-grupo { display: grid; gap: 5px; }
+    .campo-grupo label { font-size: 0.85rem; color: var(--muted); }
+    .modal-acoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -285,6 +302,38 @@
     </div>
   </div>
 
+  <!-- Modal de Edição -->
+  <div id="modalEdicao" class="modal-backdrop" onclick="if(event.target === this) fecharModalEdicao()">
+    <div class="modal-card">
+      <h3 id="tituloModalEdicao">Editar Lançamento</h3>
+
+      <div class="campo-grupo">
+        <label for="editDesc">Nome do lançamento</label>
+        <input type="text" id="editDesc" required />
+      </div>
+
+      <div class="campo-grupo">
+        <label for="editValor">Valor (R$)</label>
+        <input type="number" id="editValor" step="0.01" min="0.01" required />
+      </div>
+
+      <div class="campo-grupo">
+        <label for="editMes">Mês do lançamento</label>
+        <div class="row">
+          <input type="month" id="editMes" required />
+          <button type="button" id="btnProximoMes" class="btn-amber" title="Jogar este lançamento para o mês seguinte">
+            +1 mês (mês seguinte)
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-acoes">
+        <button type="button" class="btn-ghost" onclick="fecharModalEdicao()">Cancelar</button>
+        <button type="button" id="btnSalvarEdicao" class="btn-blue">Salvar alterações</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const SUPABASE_URL = "https://jmmcvotpdpkjjjgicxdv.supabase.co";
     const SUPABASE_KEY = "sb_publishable_1XmoOyzT0tXOARh7Qzoc_w_49zXOj_0";
@@ -294,6 +343,7 @@
     let salvamentoPendente = false;
     let ultimaChecagemAuto = 0;
     let acaoLocalRecenteAte = 0;
+    let edicaoAtual = null;
 
     function marcarAcaoLocalRecente() {
       acaoLocalRecenteAte = Date.now() + 8000;
@@ -598,6 +648,15 @@
       });
     }
 
+    function garantirEstruturaMes(mes) {
+      if (!db.meses[mes]) {
+        db.meses[mes] = { receitas: [], despesas: [] };
+      } else {
+        db.meses[mes].receitas = db.meses[mes].receitas || [];
+        db.meses[mes].despesas = db.meses[mes].despesas || [];
+      }
+    }
+
     function obterMesAtual() {
       const input = document.getElementById("mesReferencia");
       if (!input.value) {
@@ -606,10 +665,19 @@
         const mes = String(hoje.getMonth() + 1).padStart(2, "0");
         input.value = `${ano}-${mes}`;
       }
-      if (!db.meses[input.value]) {
-        db.meses[input.value] = { receitas: [], despesas: [] };
-      }
+      garantirEstruturaMes(input.value);
       return input.value;
+    }
+
+    function calcularProximoMes(mesYYYYMM) {
+      const [anoStr, mesStr] = mesYYYYMM.split("-");
+      let ano = Number(anoStr);
+      let mes = Number(mesStr) + 1;
+      if (mes > 12) {
+        mes = 1;
+        ano += 1;
+      }
+      return `${ano}-${String(mes).padStart(2, "0")}`;
     }
 
     function ehAPagar(item) {
@@ -740,23 +808,61 @@
       }).join("");
     }
 
-    async function editarLancamento(tipo, mes, id) {
-      const lista = tipo === "receita" ? db.meses[mes].receitas : db.meses[mes].despesas;
-      const item = lista.find(i => i.id === id);
+    function editarLancamento(tipo, mes, id) {
+      const lista = tipo === "receita" ? db.meses[mes]?.receitas : db.meses[mes]?.despesas;
+      const item = lista?.find(i => i.id === id);
       if (!item) return;
 
-      const novaDesc = prompt("Nome do lançamento:", item.desc);
-      if (novaDesc === null) return;
-      const novoValStr = prompt("Novo valor (R$):", String(item.valor));
-      if (novoValStr === null) return;
+      edicaoAtual = { tipo, mesOriginal: mes, id };
 
-      const novoVal = parseFloat(novoValStr.replace(",", "."));
-      if (novaDesc.trim() && !isNaN(novoVal) && novoVal > 0) {
-        item.desc = novaDesc.trim();
-        item.valor = novoVal;
-        render();
-        await salvarTudo(true);
+      document.getElementById("tituloModalEdicao").textContent =
+        tipo === "receita" ? "Editar Receita" : "Editar Despesa";
+      document.getElementById("editDesc").value = item.desc;
+      document.getElementById("editValor").value = item.valor;
+      document.getElementById("editMes").value = mes;
+
+      document.getElementById("modalEdicao").classList.add("aberto");
+      document.getElementById("editDesc").focus();
+    }
+
+    function fecharModalEdicao() {
+      document.getElementById("modalEdicao").classList.remove("aberto");
+      edicaoAtual = null;
+    }
+
+    async function aplicarEdicao(mesDestinoForcado = null) {
+      if (!edicaoAtual) return;
+      const { tipo, mesOriginal, id } = edicaoAtual;
+      const chaveLista = tipo === "receita" ? "receitas" : "despesas";
+
+      const listaOrigem = db.meses[mesOriginal]?.[chaveLista];
+      if (!listaOrigem) return;
+
+      const idx = listaOrigem.findIndex(i => i.id === id);
+      if (idx === -1) return;
+
+      const novaDesc = document.getElementById("editDesc").value.trim();
+      const novoVal = parseFloat(String(document.getElementById("editValor").value).replace(",", "."));
+      const novoMes = mesDestinoForcado || document.getElementById("editMes").value;
+
+      if (!novaDesc || isNaN(novoVal) || novoVal <= 0 || !novoMes) {
+        alert("Preencha corretamente o nome, o valor e o mês.");
+        return;
       }
+
+      const item = listaOrigem[idx];
+      item.desc = novaDesc;
+      item.valor = novoVal;
+
+      if (novoMes !== mesOriginal) {
+        garantirEstruturaMes(novoMes);
+        listaOrigem.splice(idx, 1);
+        db.meses[novoMes][chaveLista].push(item);
+      }
+
+      fecharModalEdicao();
+      render();
+      await salvarTudo(true);
     }
 
     async function removerLancamento(tipo, mes, id) {
@@ -814,6 +920,19 @@
     document.getElementById("btnSair").addEventListener("click", sairConta);
     document.getElementById("btnSincronizar").addEventListener("click", sincronizarAgora);
     document.getElementById("mesReferencia").addEventListener("change", render);
+
+    document.getElementById("btnSalvarEdicao").addEventListener("click", () => aplicarEdicao());
+    document.getElementById("btnProximoMes").addEventListener("click", () => {
+      const mesAtualModal = document.getElementById("editMes").value || obterMesAtual();
+      const proximoMes = calcularProximoMes(mesAtualModal);
+      aplicarEdicao(proximoMes);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && edicaoAtual) {
+        fecharModalEdicao();
+      }
+    });
 
     window.addEventListener("focus", atualizarAutomaticoAoVoltar);
     document.addEventListener("visibilitychange", () => {
